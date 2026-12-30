@@ -16,6 +16,10 @@
  */
 const quantifierRule = (prefix) => ($) => seq(prefix($), optional(alias("?", $.lazy)));
 
+// Only the start rule can be empty. Keep the pattern node for non-empty group bodies.
+/** @type {RuleBuilder<string>} */
+const groupPattern = ($) => optional(alias($._pattern, $.pattern));
+
 const SYNTAX_CHARS = [..."^$\\.*+?()[]|"];
 
 const SYNTAX_CHARS_ESCAPED = SYNTAX_CHARS.map((char) => `\\${char}`).join("");
@@ -30,7 +34,9 @@ module.exports = grammar({
   conflicts: ($) => [[$.class_range, $.character_class]],
 
   rules: {
-    pattern: ($) => choice($.alternation, $.term),
+    pattern: ($) => optional($._pattern),
+
+    _pattern: ($) => choice($.alternation, $.term),
 
     alternation: ($) => seq(optional($.term), repeat1(seq("|", optional($.term)))),
 
@@ -68,8 +74,8 @@ module.exports = grammar({
     boundary_assertion: (_) => "\\b",
     non_boundary_assertion: (_) => "\\B",
     lookaround_assertion: ($) => choice($._lookahead_assertion, $._lookbehind_assertion),
-    _lookahead_assertion: ($) => seq("(?", choice("=", "!"), $.pattern, ")"),
-    _lookbehind_assertion: ($) => seq("(?<", choice("=", "!"), $.pattern, ")"),
+    _lookahead_assertion: ($) => seq("(?", choice("=", "!"), groupPattern($), ")"),
+    _lookbehind_assertion: ($) => seq("(?<", choice("=", "!"), groupPattern($), ")"),
 
     pattern_character: (_) => new RegExp(`[^${SYNTAX_CHARS_ESCAPED}\\r?\\n]`),
 
@@ -110,14 +116,19 @@ module.exports = grammar({
       // NOT: \ ] or -
       /[^\\\]\-]/,
 
-    anonymous_capturing_group: ($) => seq("(", $.pattern, ")"),
+    anonymous_capturing_group: ($) => seq("(", groupPattern($), ")"),
 
-    named_capturing_group: ($) => seq(choice("(?<", "(?P<"), $.group_name, ">", $.pattern, ")"),
+    named_capturing_group: ($) => seq(choice("(?<", "(?P<"), $.group_name, ">", groupPattern($), ")"),
 
-    non_capturing_group: ($) => seq("(?:", $.pattern, ")"),
+    non_capturing_group: ($) => seq("(?:", groupPattern($), ")"),
 
     inline_flags_group: ($) =>
-      seq("(?", choice($.flags, seq($.flags, "-", $.flags), seq("-", $.flags)), optional(seq(":", $.pattern)), ")"),
+      seq(
+        "(?",
+        choice($.flags, seq($.flags, "-", $.flags), seq("-", $.flags)),
+        optional(seq(":", groupPattern($))),
+        ")",
+      ),
 
     flags: (_) => /[a-zA-Z]+/,
 
